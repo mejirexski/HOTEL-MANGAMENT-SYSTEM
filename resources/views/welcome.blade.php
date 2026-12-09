@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="scroll-smooth">
+    
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -117,13 +118,22 @@
         <h2 class="font-brand silver-text text-3xl font-semibold">Rooms</h2>
         <p class="mt-3 max-w-xl text-slate-400">Pick a room that fits your stay. Rates and availability are shown when you book.</p>
 
-        {{-- Replace with a loop over your Room model when ready: @foreach($rooms as $room) --}}
+        @php
+            // Change the file names to match the files in public/image/room_image/
+            $rooms = [
+                ['name' => 'Standard Room',   'image' => 'image/room_image/room2.jpg', 'text' => 'Short description of this room.'],
+                ['name' => 'Deluxe Room',     'image' => 'image/room_image/room3.jpg', 'text' => 'Short description of this room.'],
+                ['name' => 'Executive Suite', 'image' => 'image/room_image/room4.jpg', 'text' => 'Short description of this room.'],
+            ];
+        @endphp
+
         <div class="mt-10 grid gap-6 md:grid-cols-3">
-            @foreach (['Standard Room', 'Deluxe Room', 'Executive Suite'] as $type)
+            @foreach ($rooms as $room)
                 <div class="rounded-xl border border-white/10 bg-white/5 p-6">
-                    <div class="aspect-[4/3] rounded-lg bg-gradient-to-br from-[#0d2a6b] to-[#050d24]"></div>
-                    <h3 class="font-brand mt-5 text-lg font-semibold text-white">{{ $type }}</h3>
-                    <p class="mt-2 text-sm text-slate-400">Room details and nightly rate go here.</p>
+                    <div class="aspect-[4/3] rounded-lg bg-cover bg-center"
+                         style="background-image: url('{{ asset($room['image']) }}'), linear-gradient(135deg, #0d2a6b, #050d24);"></div>
+                    <h3 class="font-brand mt-5 text-lg font-semibold text-white">{{ $room['name'] }}</h3>
+                    <p class="mt-2 text-sm text-slate-400">{{ $room['text'] }}</p>
                 </div>
             @endforeach
         </div>
@@ -134,7 +144,7 @@
         <div class="mx-auto grid max-w-5xl items-center gap-10 px-6 py-24 md:grid-cols-2">
             {{-- Save a photo of the hotel at public/image/about.jpg. Navy gradient shows if it is missing. --}}
             <div class="aspect-[3/4] rounded-xl bg-gradient-to-br from-[#0d2a6b] to-[#050d24] bg-cover bg-center"
-                 style="background-image: url('{{ asset('image/about.jpg') }}'), linear-gradient(135deg, #0d2a6b, #050d24);"></div>
+                 style="background-image: url('{{ asset('image/room_image/room1.jpg') }}'), linear-gradient(135deg, #0d2a6b, #050d24);"></div>
 
             <div>
                 <h2 class="font-brand silver-text text-3xl font-semibold leading-snug">
@@ -156,7 +166,7 @@
     {{-- STATS (replace with your real numbers) --}}
     <section class="border-y border-white/10 bg-[#07122e]">
         <div class="mx-auto grid max-w-5xl grid-cols-2 gap-8 px-6 py-10 text-center md:grid-cols-4">
-            @foreach ([['0', 'Years of service'], ['0', 'Sq. meter area'], ['0', 'Rooms'], ['0', 'Happy visitors']] as [$num, $label])
+            @foreach ([['1', 'Years of service'], ['50+', 'Sq. meter area'], ['105', 'Rooms'], ['10,000+', 'Happy visitors']] as [$num, $label])
                 <div>
                     <p class="font-brand silver-text text-3xl font-semibold">{{ $num }}</p>
                     <p class="mt-1 text-xs text-slate-400">{{ $label }}</p>
@@ -227,7 +237,7 @@
                     referrerpolicy="no-referrer-when-downgrade"></iframe>
             </div>
 
-            <p class="mt-6 text-sm text-slate-400">Phone: your number &nbsp;|&nbsp; Email: your email</p>
+            <p class="mt-6 text-sm text-slate-400"> <span>Phone: 080564006475 <br> 0902837594 &nbsp; </span> |&nbsp; Email: bluediamondhotel@gmail.com</p>
         </div>
     </section>
 

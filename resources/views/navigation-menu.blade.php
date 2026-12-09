@@ -69,9 +69,15 @@
 
                     {{-- Waitlist Management --}}
                     @hasanyrole('owner|general-manager|receptionist')
+
                         <x-icon-nav-link href="{{ route('waitlist.index') }}" :active="request()->routeIs('waitlist.*')" label="Waitlist">
                             <x-heroicon-o-queue-list class="h-6 w-6" />
                         </x-icon-nav-link>
+
+                        <x-icon-nav-link href="{{ route('front-desk.index') }}" :active="request()->routeIs('front-desk.*')" label="Front desk">
+                            <x-heroicon-o-building-office class="h-6 w-6" />
+                        </x-icon-nav-link>
+                        
                     @endhasanyrole
 
                 </div>

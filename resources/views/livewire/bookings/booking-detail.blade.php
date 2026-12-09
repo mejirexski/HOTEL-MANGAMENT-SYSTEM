@@ -3,6 +3,7 @@
 @php
     $m = fn (int $kobo) => $symbol . number_format($kobo / 100, 2);
     $pb = $booking->price_breakdown ?? [];
+    $status = $booking->status;
     $sourceLabels = ['base' => 'Base', 'weekend' => 'Weekend', 'seasonal' => 'Seasonal'];
     $moneyKeys = ['subtotal', 'discount', 'service_charge', 'tax', 'total', 'deposit_required'];
 
@@ -60,8 +61,8 @@
                 <div>
                     <p class="font-mono text-lg font-semibold text-gray-900">{{ $booking->reference }}</p>
                     <div class="mt-1 flex items-center gap-2">
-                        <span class="rounded-full px-2 py-0.5 text-xs {{ $booking->status->badgeClasses() }}">{{ $booking->status->label() }}</span>
-                        @if ($booking->status === BookingStatus::Pending && $booking->expires_at)
+                        <span class="rounded-full px-2 py-0.5 text-xs {{ $status->badgeClasses() }}">{{ $status->label() }}</span>
+                        @if ($status === BookingStatus::Pending && $booking->expires_at)
                             <span class="text-xs {{ $booking->expires_at->isPast() ? 'text-red-600' : 'text-gray-500' }}">
                                 {{ $booking->expires_at->isPast() ? 'Hold expired' : 'Held until' }} {{ $booking->expires_at->format('d M Y H:i') }}
                             </span>
@@ -71,17 +72,32 @@
 
                 @if ($canManage)
                     <div class="flex flex-wrap gap-2">
-                        @if ($booking->status === BookingStatus::Pending)
+                        @if ($status === BookingStatus::Pending)
                             <button type="button" wire:click="confirmBooking" wire:confirm="Confirm this booking?"
-                                    class="rounded-md bg-gray-800 px-3 py-2 text-sm font-semibold text-white hover:bg-gray-700">Confirm</button>
+                                    class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50">Confirm</button>
+                        @endif
+
+                        @if ($canCheckIn)
+                            <button type="button" wire:click="openCheckIn"
+                                    class="rounded-md bg-green-700 px-3 py-2 text-sm font-semibold text-white hover:bg-green-600">Check in</button>
+                        @endif
+
+                        @if ($canCheckOut)
+                            <button type="button" wire:click="openCheckOut"
+                                    class="rounded-md bg-gray-800 px-3 py-2 text-sm font-semibold text-white hover:bg-gray-700">Check out</button>
+                        @endif
+
+                        @if ($canMove)
+                            <button type="button" wire:click="openMove"
+                                    class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50">Move room</button>
                         @endif
 
                         @if ($changeable)
                             <button type="button" wire:click="openChange"
-                                    class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50">Change dates or room</button>
+                                    class="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50">Change dates</button>
                         @endif
 
-                        @if ($booking->status === BookingStatus::Confirmed && $arrivalReached)
+                        @if ($status === BookingStatus::Confirmed && $arrivalReached)
                             <button type="button" wire:click="markNoShow" wire:confirm="Mark this booking as a no-show?"
                                     class="rounded-md border border-orange-300 px-3 py-2 text-sm text-orange-700 hover:bg-orange-50">Mark no-show</button>
                         @endif
@@ -93,6 +109,269 @@
                     </div>
                 @endif
             </div>
+
+            {{-- Check-in panel --}}
+            @if ($canManage && $showCheckIn && $canCheckIn)
+                <div class="mt-4 rounded-md bg-gray-50 p-3">
+                    <p class="mb-3 text-sm font-medium text-gray-900">Check in {{ $booking->guest?->full_name }}</p>
+
+                    @if ($status === BookingStatus::Pending)
+                        <p class="mb-3 rounded-md bg-yellow-50 p-2 text-xs text-yellow-800">
+                            This booking is still pending. Checking in also confirms it.
+                        </p>
+                    @endif
+
+                    {{-- Identity --}}
+                    <label class="flex items-start gap-2 text-sm text-gray-700">
+                        <input type="checkbox" wire:model="identityConfirmed" class="mt-0.5 rounded border-gray-300">
+                        <span>
+                            I have checked the guest's ID.
+                            @if (! $idOnFile)
+                                <span class="block text-xs text-red-600">
+                                    No ID is recorded for this guest.
+                                    <a href="{{ route('guests.edit', $booking->guest_id) }}" class="underline">Add it to the guest record</a>.
+                                </span>
+                            @endif
+                        </span>
+                    </label>
+                    @error('identityConfirmed') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+
+                    {{-- Room --}}
+                    <div class="mt-3">
+                        <label class="block text-sm font-medium text-gray-700">Room</label>
+                        <select wire:model="checkInRoomId" class="mt-1 w-full rounded-md border-gray-300 shadow-sm sm:w-96">
+                            <option value="">Keep the assigned room ({{ $booking->room?->room_number }})</option>
+                            @foreach ($checkInChoices as $r)
+                                <option value="{{ $r->id }}">Room {{ $r->room_number }}{{ $r->id === $booking->room_id ? ' (assigned)' : '' }}</option>
+                            @endforeach
+                        </select>
+
+                        @if ($checkInChoices->isEmpty())
+                            <p class="mt-1 text-sm text-red-600">
+                                No room of this type is ready for this stay. A room must be Available, not Dirty or being cleaned.
+                            </p>
+                        @endif
+                    </div>
+
+                    {{-- Deposit --}}
+                    <div class="mt-4 rounded-md border border-gray-200 bg-white p-3">
+                        <p class="text-sm font-medium text-gray-900">Deposit</p>
+
+                        @if ($depositDue > 0)
+                            <p class="mt-1 text-sm text-gray-600">
+                                Required: {{ $m($booking->deposit_required) }}.
+                                Still due: <span class="font-semibold text-red-700">{{ $m($depositDue) }}</span>.
+                            </p>
+
+                            @if (! $waiveDeposit)
+                                <div class="mt-3 grid gap-3 sm:grid-cols-3">
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700">Amount received ({{ $symbol }})</label>
+                                        <input type="number" step="0.01" min="0" wire:model="depositAmount" class="mt-1 w-full rounded-md border-gray-300 shadow-sm">
+                                        @error('depositAmount') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700">Method</label>
+                                        <select wire:model="depositMethod" class="mt-1 w-full rounded-md border-gray-300 shadow-sm">
+                                            @foreach ($methods as $method)
+                                                <option value="{{ $method->value }}">{{ $method->label() }}</option>
+                                            @endforeach
+                                        </select>
+                                        @error('depositMethod') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700">Reference (optional)</label>
+                                        <input type="text" wire:model="depositReference" class="mt-1 w-full rounded-md border-gray-300 shadow-sm">
+                                        @error('depositReference') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+                                    </div>
+                                </div>
+                            @endif
+
+                            @if ($canAdjust)
+                                <label class="mt-3 flex items-start gap-2 text-sm text-gray-700">
+                                    <input type="checkbox" wire:model.live="waiveDeposit" class="mt-0.5 rounded border-gray-300">
+                                    <span>Check in without the deposit (manager approval)</span>
+                                </label>
+
+                                @if ($waiveDeposit)
+                                    <div class="mt-2">
+                                        <label class="block text-sm font-medium text-gray-700">Note (required)</label>
+                                        <input type="text" wire:model="waiveNote" class="mt-1 w-full rounded-md border-gray-300 shadow-sm">
+                                        @error('waiveNote') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+                                    </div>
+                                @endif
+                            @else
+                                <p class="mt-3 text-xs text-gray-500">Only a manager can check a guest in without the deposit.</p>
+                            @endif
+                        @else
+                            <p class="mt-1 text-sm text-green-700">
+                                {{ $booking->deposit_required > 0 ? 'Deposit paid.' : 'No deposit is required.' }}
+                            </p>
+                        @endif
+                    </div>
+
+                    {{-- Early check-in fee --}}
+                    @if ($earlyCheckIn)
+                        <div class="mt-4">
+                            <label class="block text-sm font-medium text-gray-700">Early check-in fee ({{ $symbol }}, optional)</label>
+                            <p class="text-xs text-gray-500">It is before the check-in time of {{ $checkInTime }}. Leave blank for no fee.</p>
+                            <input type="number" step="0.01" min="0" wire:model="earlyFee" class="mt-1 w-full rounded-md border-gray-300 shadow-sm sm:w-48">
+                            @error('earlyFee') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+                        </div>
+                    @endif
+
+                    <p class="mt-3 text-xs text-gray-500">The room charges for the whole stay are added to the bill when you check in.</p>
+
+                    <div class="mt-3 flex gap-2">
+                        <button type="button" wire:click="submitCheckIn" wire:loading.attr="disabled" wire:target="submitCheckIn"
+                                class="rounded-md bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-600">Check in</button>
+                        <button type="button" wire:click="closePanel"
+                                class="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 hover:bg-gray-50">Close</button>
+                    </div>
+                </div>
+            @endif
+
+            {{-- Check-out panel --}}
+            @if ($canManage && $showCheckOut && $canCheckOut)
+                @php $balance = $totals['balance']; @endphp
+
+                <div class="mt-4 rounded-md bg-gray-50 p-3">
+                    <p class="text-sm font-medium text-gray-900">
+                        Check out {{ $booking->guest?->full_name }} from room {{ $booking->room?->room_number }}
+                    </p>
+
+                    @if ($booking->check_out->toDateString() > now()->toDateString())
+                        <p class="mt-2 text-xs text-orange-700">
+                            The booked departure is {{ $booking->check_out->format('d M Y') }}. Checking out now ends the stay early
+                            and frees the room for the remaining nights.
+                        </p>
+                    @endif
+
+                    {{-- Bill summary --}}
+                    <dl class="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+                        <div><dt class="text-xs uppercase text-gray-500">Charges</dt><dd class="text-gray-900">{{ $m($totals['charges']) }}</dd></div>
+                        <div><dt class="text-xs uppercase text-gray-500">Credits</dt><dd class="text-green-700">{{ $m($totals['credits']) }}</dd></div>
+                        <div><dt class="text-xs uppercase text-gray-500">Payments</dt><dd class="text-gray-900">{{ $m($totals['payments']) }}</dd></div>
+                        <div>
+                            <dt class="text-xs uppercase text-gray-500">Balance</dt>
+                            <dd class="font-semibold {{ $balance > 0 ? 'text-red-700' : ($balance < 0 ? 'text-blue-700' : 'text-green-700') }}">{{ $m(abs($balance)) }}</dd>
+                        </div>
+                    </dl>
+
+                    @if ($balance > 0)
+                        <p class="mt-2 text-sm text-red-700">{{ $m($balance) }} is still owed by the guest.</p>
+                    @elseif ($balance < 0)
+                        <p class="mt-2 text-sm text-blue-700">{{ $m(abs($balance)) }} is owed back to the guest.</p>
+                    @else
+                        <p class="mt-2 text-sm text-green-700">The bill is settled.</p>
+                    @endif
+
+                    {{-- Late check-out fee --}}
+                    @if ($lateCheckOut)
+                        <div class="mt-4">
+                            <label class="block text-sm font-medium text-gray-700">Late check-out fee ({{ $symbol }}, optional)</label>
+                            <p class="text-xs text-gray-500">It is past the check-out time of {{ $checkOutTime }}. The fee is added to the bill, so include it in the payment below.</p>
+                            <input type="number" step="0.01" min="0" wire:model="lateFee" class="mt-1 w-full rounded-md border-gray-300 shadow-sm sm:w-48">
+                            @error('lateFee') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+                        </div>
+                    @endif
+
+                    {{-- Payment now --}}
+                    <div class="mt-4 rounded-md border border-gray-200 bg-white p-3">
+                        <p class="text-sm font-medium text-gray-900">Payment received now (optional)</p>
+
+                        <div class="mt-3 grid gap-3 sm:grid-cols-3">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700">Amount ({{ $symbol }})</label>
+                                <input type="number" step="0.01" min="0" wire:model="settleAmount" class="mt-1 w-full rounded-md border-gray-300 shadow-sm">
+                                @error('settleAmount') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700">Method</label>
+                                <select wire:model="settleMethod" class="mt-1 w-full rounded-md border-gray-300 shadow-sm">
+                                    @foreach ($methods as $method)
+                                        <option value="{{ $method->value }}">{{ $method->label() }}</option>
+                                    @endforeach
+                                </select>
+                                @error('settleMethod') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700">Reference (optional)</label>
+                                <input type="text" wire:model="settleReference" class="mt-1 w-full rounded-md border-gray-300 shadow-sm">
+                                @error('settleReference') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+                            </div>
+                        </div>
+                    </div>
+
+                    {{-- Manager approval --}}
+                    @if ($canAdjust)
+                        <label class="mt-4 flex items-start gap-2 text-sm text-gray-700">
+                            <input type="checkbox" wire:model.live="overrideBalance" class="mt-0.5 rounded border-gray-300">
+                            <span>Approve the check-out even if the bill is not settled (manager approval)</span>
+                        </label>
+
+                        @if ($overrideBalance)
+                            <div class="mt-2">
+                                <label class="block text-sm font-medium text-gray-700">Note (required)</label>
+                                <input type="text" wire:model="overrideNote" class="mt-1 w-full rounded-md border-gray-300 shadow-sm">
+                                @error('overrideNote') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+                            </div>
+                        @endif
+                    @elseif ($balance !== 0)
+                        <p class="mt-4 text-xs text-gray-500">Only a manager can check a guest out with an unsettled bill.</p>
+                    @endif
+
+                    <p class="mt-3 text-xs text-gray-500">The room will be marked Dirty. A settled bill is closed automatically.</p>
+
+                    <div class="mt-3 flex gap-2">
+                        <button type="button" wire:click="submitCheckOut" wire:loading.attr="disabled" wire:target="submitCheckOut"
+                                class="rounded-md bg-gray-800 px-4 py-2 text-sm font-semibold text-white hover:bg-gray-700">Check out</button>
+                        <button type="button" wire:click="closePanel"
+                                class="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 hover:bg-gray-50">Close</button>
+                    </div>
+                </div>
+            @endif
+
+            {{-- Move room panel --}}
+            @if ($canManage && $showMove && $canMove)
+                <div class="mt-4 rounded-md bg-gray-50 p-3">
+                    <p class="mb-1 text-sm font-medium text-gray-900">Move room</p>
+                    <p class="mb-3 text-xs text-gray-500">
+                        Moving to a different room type is an upgrade. The price stays unchanged for now.
+                        @if ($status === BookingStatus::CheckedIn)
+                            Only rooms that are ready are listed. The old room is marked Dirty.
+                        @endif
+                    </p>
+
+                    <div class="grid gap-3 sm:grid-cols-2">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">New room</label>
+                            <select wire:model="moveRoomId" class="mt-1 w-full rounded-md border-gray-300 shadow-sm">
+                                <option value="">Select a room</option>
+                                @foreach ($moveChoices as $r)
+                                    <option value="{{ $r->id }}">Room {{ $r->room_number }} ({{ $r->roomType?->name }})</option>
+                                @endforeach
+                            </select>
+                            @error('moveRoomId') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+                            @if ($moveChoices->isEmpty())
+                                <p class="mt-1 text-sm text-red-600">No other room is free and ready for the rest of the stay.</p>
+                            @endif
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Reason</label>
+                            <input type="text" wire:model="moveReason" class="mt-1 w-full rounded-md border-gray-300 shadow-sm">
+                            @error('moveReason') <p class="mt-1 text-sm text-red-600">{{ $message }}</p> @enderror
+                        </div>
+                    </div>
+
+                    <div class="mt-3 flex gap-2">
+                        <button type="button" wire:click="submitMove" wire:loading.attr="disabled" wire:target="submitMove"
+                                class="rounded-md bg-gray-800 px-4 py-2 text-sm font-semibold text-white hover:bg-gray-700">Move guest</button>
+                        <button type="button" wire:click="closePanel"
+                                class="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 hover:bg-gray-50">Close</button>
+                    </div>
+                </div>
+            @endif
 
             {{-- Cancel panel --}}
             @if ($canManage && $showCancel)
@@ -116,7 +395,7 @@
                     <div class="mt-3 flex gap-2">
                         <button type="button" wire:click="submitCancel"
                                 class="rounded-md bg-red-700 px-3 py-2 text-sm font-semibold text-white hover:bg-red-600">Confirm cancellation</button>
-                        <button type="button" wire:click="closeCancel"
+                        <button type="button" wire:click="closePanel"
                                 class="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 hover:bg-gray-50">Keep booking</button>
                     </div>
                 </div>
@@ -125,7 +404,7 @@
             {{-- Change panel --}}
             @if ($canManage && $showChange)
                 <div class="mt-4 rounded-md bg-gray-50 p-3">
-                    <p class="mb-3 text-sm font-medium text-gray-900">Change dates, guests or room</p>
+                    <p class="mb-3 text-sm font-medium text-gray-900">Change dates or guests</p>
 
                     <div class="grid gap-3 sm:grid-cols-4">
                         <div>
@@ -153,7 +432,7 @@
                     <div class="mt-3 flex gap-2">
                         <button type="button" wire:click="previewChange"
                                 class="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 hover:bg-gray-50">Check price and rooms</button>
-                        <button type="button" wire:click="closeChange"
+                        <button type="button" wire:click="closePanel"
                                 class="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 hover:bg-gray-50">Close</button>
                     </div>
 
@@ -242,13 +521,25 @@
                     <dd class="text-gray-900">{{ $booking->created_at->format('d M Y H:i') }}</dd>
                     <dd class="text-gray-600">{{ $booking->creator ? 'by ' . $booking->creator->name : '' }}</dd>
                 </div>
+                @if ($booking->checked_in_at)
+                    <div>
+                        <dt class="text-xs uppercase text-gray-500">Checked in</dt>
+                        <dd class="text-gray-900">{{ $booking->checked_in_at->format('d M Y H:i') }}</dd>
+                    </div>
+                @endif
+                @if ($booking->checked_out_at)
+                    <div>
+                        <dt class="text-xs uppercase text-gray-500">Checked out</dt>
+                        <dd class="text-gray-900">{{ $booking->checked_out_at->format('d M Y H:i') }}</dd>
+                    </div>
+                @endif
                 @if ($booking->notes)
                     <div>
                         <dt class="text-xs uppercase text-gray-500">Notes</dt>
                         <dd class="text-gray-900">{{ $booking->notes }}</dd>
                     </div>
                 @endif
-                @if ($booking->status === BookingStatus::Cancelled)
+                @if ($status === BookingStatus::Cancelled)
                     <div class="sm:col-span-2">
                         <dt class="text-xs uppercase text-gray-500">Cancelled</dt>
                         <dd class="text-gray-900">
@@ -310,6 +601,12 @@
                 </div>
             </dl>
         </div>
+
+        {{-- Bill --}}
+        <livewire:billing.folio-panel :booking="$booking" :key="'folio-' . $booking->id" />
+
+        {{-- Refunds --}}
+        <livewire:billing.refund-panel :booking="$booking" :key="'refunds-' . $booking->id" />
 
         {{-- History --}}
         <div class="bg-white p-4 shadow sm:rounded-lg">

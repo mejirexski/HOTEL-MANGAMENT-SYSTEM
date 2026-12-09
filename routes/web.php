@@ -170,3 +170,11 @@ Route::middleware([
 ])->get('/guests/{guest}/edit', fn (\App\Models\Guest $guest) => view('guests.edit', ['guest' => $guest]))
     ->whereNumber('guest')
     ->name('guests.edit');
+
+
+Route::middleware([
+    'auth:sanctum',
+    config('jetstream.auth_session'),
+    'verified',
+    'role:owner|general-manager|receptionist',
+])->get('/front-desk', fn () => view('front-desk.index'))->name('front-desk.index');

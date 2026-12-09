@@ -55,6 +55,8 @@ class BookingCreator extends Component
 
     // Set when the booking is made for a guest from the waitlist
     public ?int $waitlistId = null;
+    // Set for walk-ins: after saving, go straight to check-in
+    public bool $checkInAfter = false;
 
     public function mount(): void
     {
@@ -77,6 +79,17 @@ class BookingCreator extends Component
 
                 $this->search();
             }
+        }
+
+        // Walk-in from the front desk: today's dates, confirmed, and straight on to check-in.
+        if ($this->waitlistId === null && request()->query('walkin')) {
+            $this->checkIn = now()->toDateString();
+            $this->checkOut = now()->addDay()->toDateString();
+            $this->source = 'walk_in';
+            $this->confirmNow = true;
+            $this->checkInAfter = true;
+
+            $this->search();
         }
     }
 
@@ -317,6 +330,10 @@ class BookingCreator extends Component
         }
 
         session()->flash('status', "Booking {$booking->reference} created.");
+
+        if ($this->checkInAfter && $booking->check_in->toDateString() <= now()->toDateString()) {
+            return $this->redirect(route('bookings.show', ['booking' => $booking, 'open' => 'checkin']));
+        }
 
         return $this->redirect(route('bookings.index'));
     }
